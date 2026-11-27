@@ -1,0 +1,128 @@
+do
+    local PC = _G.PC or getgenv().PC
+    if not PC then return end
+
+    local Players = PC.Players
+    local LP = PC.LP
+    local RS = PC.RS
+    local UIS = PC.UIS
+    local T = PC.T
+    local cfg = PC.cfg
+    local toast = PC.toast
+
+    cfg.freeCam = cfg.freeCam or false
+    cfg.freeCamSpeed = cfg.freeCamSpeed or 60
+
+    local freeCam = { enabled = false, savedCam = nil, renderConn = nil, inputConn = nil, yaw = 0, pitch = 0, pos = nil }
+
+    local function enterFreeCam()
+        if freeCam.enabled then return end
+        local cam = workspace.CurrentCamera
+        if not cam then return end
+        freeCam.savedCam = { CFrame = cam.CFrame, CameraType = cam.CameraType, CameraSubject = cam.CameraSubject }
+        local look = cam.CFrame.LookVector
+        freeCam.yaw = math.atan2(-look.X, -look.Z)
+        freeCam.pitch = math.asin(look.Y)
+        freeCam.pos = cam.CFrame.Position
+        cam.CameraType = Enum.CameraType.Scriptable
+        cam.CameraSubject = nil
+        cam.CFrame = freeCam.savedCam.CFrame
+        UIS.MouseBehavior = Enum.MouseBehavior.Default
+        freeCam.enabled = true
+        if freeCam.inputConn then freeCam.inputConn:Disconnect() end
+        freeCam.inputConn = UIS.InputChanged:Connect(function(input)
+            if not freeCam.enabled then return end
+            if input.UserInputType == Enum.UserInputType.MouseMovement then
+                freeCam.yaw = freeCam.yaw - input.Delta.X * 0.005
+                freeCam.pitch = math.clamp(freeCam.pitch - input.Delta.Y * 0.005, -1.5, 1.5)
+            end
+        end)
+        if freeCam.renderConn then freeCam.renderConn:Disconnect() end
+        freeCam.renderConn = RS.RenderStepped:Connect(function(dt)
+            if not freeCam.enabled then return end
+            local c = workspace.CurrentCamera
+            if not c then return end
+            c.CameraType = Enum.CameraType.Scriptable
+            c.CameraSubject = nil
+            local speed = cfg.freeCamSpeed
+            if UIS:IsKeyDown(Enum.KeyCode.LeftShift) then speed *= 3 end
+            local look = CFrame.fromOrientation(freeCam.pitch, freeCam.yaw, 0)
+            if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then
+                freeCam.pos = freeCam.pos - Vector3.new(0, speed * 0.5 * dt, 0)
+                c.CFrame = CFrame.new(freeCam.pos) * look
+                return
+            end
+            local forward = look.LookVector
+            local right = look.RightVector
+            local dir = Vector3.zero
+            if UIS:IsKeyDown(Enum.KeyCode.W) then dir += forward end
+            if UIS:IsKeyDown(Enum.KeyCode.S) then dir -= forward end
+            if UIS:IsKeyDown(Enum.KeyCode.A) then dir -= right end
+            if UIS:IsKeyDown(Enum.KeyCode.D) then dir += right end
+            if UIS:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.new(0, 1, 0) end
+            if dir.Magnitude > 0 then freeCam.pos = freeCam.pos + dir.Unit * speed * dt end
+            c.CFrame = CFrame.new(freeCam.pos) * look
+        end)
+    end
+
+    local function exitFreeCam()
+        freeCam.enabled = false
+        if freeCam.renderConn then freeCam.renderConn:Disconnect(); freeCam.renderConn = nil end
+        if freeCam.inputConn then freeCam.inputConn:Disconnect(); freeCam.inputConn = nil end
+        local cam = workspace.CurrentCamera
+        if cam and freeCam.savedCam then
+            cam.CameraType = freeCam.savedCam.CameraType
+            cam.CameraSubject = freeCam.savedCam.CameraSubject
+            cam.CFrame = freeCam.savedCam.CFrame
+        end
+        UIS.MouseBehavior = Enum.MouseBehavior.LockCenter
+        freeCam.savedCam = nil
+        freeCam.pos = nil
+    end
+
+    local function setFreeCam(state)
+        cfg.freeCam = state
+        if state then
+            enterFreeCam()
+            if toast then toast("Free Cam ON", T.ok) end
+        else
+            exitFreeCam()
+            if toast then toast("Free Cam OFF", T.warn) end
+        end
+        if PC.btnFreeCam then
+            PC.btnFreeCam.BackgroundColor3 = state and T.accent or T.panel2
+            PC.btnFreeCam.TextColor3 = state and T.bg or T.text
+            PC.btnFreeCam.Text = "FREE CAM: " .. (state and "ON" or "OFF")
+        end
+    end
+    PC.setFreeCam = setFreeCam
+
+    local page = PC.pgVisual
+    if page then
+        local function nextY(p)
+            local highest = 0
+            for _, c in ipairs(p:GetChildren()) do
+                if c:IsA("GuiObject") and c.Visible then
+                    local b = c.Position.Y.Offset + c.Size.Y.Offset
+                    if b > highest then highest = b end
+                end
+            end
+            return highest + 8
+        end
+        local baseY = nextY(page)
+        PC.mkHeader(page, baseY, "FREE CAM")
+        PC.btnFreeCam = PC.mkBtn(page, baseY + 28, 1, 0, "FREE CAM: OFF", false)
+        PC.btnFreeCam.MouseButton1Click:Connect(function()
+            setFreeCam(not cfg.freeCam)
+        end)
+        PC.fcSpeedFill, PC.fcSpeedVal = PC.mkSlider(page, baseY + 58,
+            "FREE CAM SPEED", "units per second", 0.2,
+            function(pos)
+                local v = math.floor(10 + pos * 290 + 0.5)
+                cfg.freeCamSpeed = v
+                return tostring(v)
+            end,
+            function(pos) end
+        )
+    end
+end
